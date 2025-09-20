@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Dependency Graph Visualizer</title>
+    <script src="https://unpkg.com/cytoscape@3.21.0/dist/cytoscape.min.js"></script>
+    <style>
+    body { margin: 0; font-family: Arial, sans-serif; }
+    #controls { padding: 10px; background: #f4f4f4; border-bottom: 1px solid #ccc; }
+    #graph { width: 100vw; height: calc(100vh - 50px); }
+  </style>
+</head>
+<body>
+<div id="controls">
+    <label>
+        Path:
+        <input type="text" id="pathInput" size="50" placeholder="C:/Disk D/POC/depviz">
+    </label>
+    <label>
+        Mode:
+        <select id="modeSelect">
+            <option value="ALL">Local + Global</option>
+            <option value="LOCAL">Local Only</option>
+            <option value="GLOBAL">Global Only</option>
+        </select>
+    </label>
+    <button id="loadBtn">Load Graph</button>
+</div>
+<div id="graph"></div>
+
+<script>
+  const apiBase = "http://localhost:8081/dependencies";
+
+  document.getElementById('loadBtn').addEventListener('click', async () => {
+    const path = document.getElementById('pathInput').value.trim();
+    const mode = document.getElementById('modeSelect').value;
+
+    if (!path) {
+      alert("Please enter a path.");
+      return;
+    }
+
+    const url = `${apiBase}?path=${encodeURIComponent(path)}&mode=${mode}`;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
+      renderGraph(data);
+    } catch (err) {
+      alert("Error: " + err.message);
+    }
+  });
+
+  function renderGraph(data) {
+  const cy = cytoscape({
+    container: document.getElementById('graph'),
+    elements: [
+      ...data.nodes.map(n => ({
+        data: { id: n.id, label: n.className, service: n.serviceName }
+      })),
+      ...data.edges.map(e => ({
+        data: { source: e.from, target: e.to, cross: e.crossService }
+      }))
+    ],
+    style: [
+      {
+        selector: 'node',
+        style: {
+          'label': 'data(label)',
+          'font-size': 10, // base font size
+          'text-wrap': 'wrap',
+          'text-max-width': 80,
+          'text-valign': 'center',
+          'color': '#000',
+          'background-color': ele => ele.data('service') === 'orders' ? '#ffcc00' : '#66ccff',
+          'border-width': 1,
+          'border-color': '#333',
+          'width': 30,   // base node size
+          'height': 30
+        }
+      },
+      {
+        selector: 'edge',
+        style: {
+          'width': 2,  // base edge width
+          'line-color': ele => ele.data('cross') ? '#e74c3c' : '#2ecc71',
+          'target-arrow-color': ele => ele.data('cross') ? '#e74c3c' : '#2ecc71',
+          'target-arrow-shape': 'triangle',
+          'arrow-scale': 1.2
+        }
+      }
+    ],
+    layout: { name: 'grid', fit: true } // can switch to 'cose-bilkent' if desired
+  });
+
+  // Zoom listener: adjust node size, font, and edge thickness dynamically
+  cy.on('zoom', () => {
+    const zoom = cy.zoom();
+
+    cy.nodes().forEach(node => {
+      const baseSize = 30;
+      const baseFont = 10;
+      node.style('width', baseSize / zoom);
+      node.style('height', baseSize / zoom);
+      node.style('font-size', baseFont / zoom);
+    });
+
+    cy.edges().forEach(edge => {
+      const baseWidth = 2;
+      edge.style('width', baseWidth / zoom);
+    });
+  });
+
+  // Optional: set initial zoom to trigger scaling
+  cy.trigger('zoom');
+  cy.on('tap', 'node', (evt) => {
+  const clickedNode = evt.target;
+
+  // Get connected edges and neighboring nodes
+  const connectedEdges = clickedNode.connectedEdges();
+  const connectedNodes = connectedEdges.connectedNodes();
+
+  // Hide all nodes and edges first
+  cy.elements().style('display', 'none');
+
+  // Show clicked node, connected nodes, and edges
+  clickedNode.style('display', 'element');
+  connectedNodes.style('display', 'element');
+  connectedEdges.style('display', 'element');
+});
+
+// Optional: click on background to reset and show everything
+  cy.on('tap', (evt) => {
+    if (evt.target === cy) { // background clicked
+      cy.elements().style('display', 'element');
+    }
+  });
+
+}
+
+</script>
+</body>
+</html>
